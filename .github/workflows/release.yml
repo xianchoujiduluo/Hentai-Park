@@ -24,7 +24,6 @@ jobs:
     outputs:
       version: ${{ steps.app.outputs.version }}
       build_number: ${{ steps.app.outputs.build_number }}
-      tags: ${{ steps.tags.outputs.tags }}
       labels: ${{ steps.tags.outputs.labels }}
     steps:
       - name: Checkout
@@ -145,10 +144,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_ACCESSTOKEN }}
 
-      - name: Merge digests into tags
+      - name: Publish multi-arch manifest
         env:
           IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/hentai-park
-          TAGS: ${{ needs.meta.outputs.tags }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           sources=()
@@ -158,10 +158,17 @@ jobs:
             sources+=("$IMAGE@$digest")
           done
           targets=()
-          while IFS= read -r tag; do
-            if [ -n "$tag" ]; then targets+=(--tag "$tag"); fi
-          done <<< "$TAGS"
-          test "${#targets[@]}" -gt 0
+          add_tag() { targets+=(--tag "$IMAGE:$1"); }
+          add_tag "sha-${GITHUB_SHA::7}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            IFS=. read -r major minor _rest <<< "$VERSION"
+            add_tag "$VERSION"
+            add_tag "$major.$minor"
+            case "$VERSION" in
+              *-*) ;;
+              *) add_tag latest ;;
+            esac
+          fi
           docker buildx imagetools create "${targets[@]}" "${sources[@]}"
 
   android:
@@ -209,7 +216,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          mkdir -p test/signing
+          mkdir -p test/signing android
           if [ -n "$KEYSTORE" ]; then
             test -n "$STORE_PASSWORD"
             test -n "$KEY_ALIAS"
@@ -260,7 +267,7 @@ jobs:
 
       - name: Remove signing material
         if: always()
-        run: rm -f android/key.properties && rm -rf test/signing
+        run: rm -f android/key.properties && rmdir android 2>/dev/null || true; rm -rf test/signing
 
   release:
     name: Create GitHub Release
