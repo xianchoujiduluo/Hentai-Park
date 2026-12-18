@@ -1,179 +1,348 @@
-name: 全平台发布
+name: Release
+
 on:
   push:
-    branches: ['codex/release-*']
+    tags:
+      - 'v*'
   workflow_dispatch:
-    inputs:
-      action:
-        type: choice
-        options: [build, publish]
-        required: true
-      prerelease:
-        description: 发布为 GitHub 体验版，保留 Docker latest 标签
-        type: boolean
-        default: false
-      release_tag:
-        description: 已签收的标签（从默认分支执行发布时填写）
-        type: string
-      run:
-        description: 已签收的构建运行号（发布时填写）
-        type: string
-      arm64:
-        description: arm64-v8a 已验包 SHA-256
-        type: string
-      armv7:
-        description: armeabi-v7a 已验包 SHA-256
-        type: string
-      x64:
-        description: x86_64 已验包 SHA-256
-        type: string
+
 permissions:
   contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   checks:
-    if: github.event_name == 'push' || inputs.action == 'build'
-    uses: ./.github/workflows/check.yml
-  native:
-    if: github.event_name == 'push' || inputs.action == 'build'
-    uses: ./.github/workflows/build.yml
-    with:
-      matrix: '{"include":[{"platform":"android","os":"ubuntu-24.04","arch":"arm64-armv7-x64"},{"platform":"apple","os":"macos-15","arch":"universal"}]}'
-      release: true
-    secrets: inherit
-  windows:
-    if: github.event_name == 'push' || inputs.action == 'build'
-    uses: ./.github/workflows/windows-release.yml
-    secrets: inherit
-  linux:
-    if: github.event_name == 'push' || inputs.action == 'build'
-    uses: ./.github/workflows/linux-release.yml
-  web-build:
-    if: github.event_name == 'push' || inputs.action == 'build'
-    uses: ./.github/workflows/web-docker.yml
-    with:
-      publish: false
-  verify:
-    if: inputs.action == 'publish' && (github.ref_type == 'tag' || (inputs.release_tag != '' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+    uses: ./.github/workflows/web-ci.yml
+
+  meta:
+    name: Prepare release metadata
     runs-on: ubuntu-24.04
-    environment: release
-    concurrency: native-publish-${{ inputs.release_tag || github.ref_name }}
-    permissions:
-      actions: read
-      contents: read
+    timeout-minutes: 5
     outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SOURCE_TAG: ${{ inputs.release_tag }}
-      RUN: ${{ inputs.run }}
-      ARM64: ${{ inputs.arm64 }}
-      ARMV7: ${{ inputs.armv7 }}
-      X64: ${{ inputs.x64 }}
+      version: ${{ steps.app.outputs.version }}
+      build_number: ${{ steps.app.outputs.build_number }}
+      tags: ${{ steps.tags.outputs.tags }}
+      labels: ${{ steps.tags.outputs.labels }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with: {node-version: '22'}
-      - name: 核对候选来源和版本
-        id: meta
-        run: |
-          [[ "$RUN" =~ ^[0-9]+$ ]]
-          revision=$(git rev-parse HEAD)
-          tag=${SOURCE_TAG:-$GITHUB_REF_NAME}
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$revision"
-          git merge-base --is-ancestor "$revision" origin/main
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e --arg rev "$revision"             '.head_sha == $rev and .path == ".github/workflows/release.yml" and (.event == "workflow_dispatch" or .event == "push") and .conclusion == "success"'
-          GITHUB_REF_TYPE=tag GITHUB_REF_NAME="$tag" node tools/platform_build.mjs metadata
-          gh run download "$RUN" --name distribution-android --dir test/release
-          gh run download "$RUN" --name distribution-apple --dir test/apple
-          gh run download "$RUN" --name distribution-windows-x64 --dir test/windows
-          gh run download "$RUN" --name distribution-windows-arm64 --dir test/windows
-          gh run download "$RUN" --name distribution-linux-amd64 --dir test/linux
-      - name: 核对 Linux 包名、架构、版本和摘要
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: bash clients/linux/verify-package.sh test/linux "$VERSION"
-      - name: 核对三份已验 APK 和正式签名
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-          NUMBER: ${{ steps.meta.outputs.build_number }}
-        run: |
-          cd test/release
-          shopt -s nullglob
-          files=(*)
-          test "${#files[@]}" -eq 6
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          if [[ ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
-            sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
-            "$sdk" 'build-tools;36.0.0'
-          fi
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            case "$abi" in
-              arm64-v8a) hash="$ARM64"; code=$((2000 + NUMBER));;
-              armeabi-v7a) hash="$ARMV7"; code=$((1000 + NUMBER));;
-              x86_64) hash="$X64"; code=$((4000 + NUMBER));;
-            esac
-            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
-            file="HentaiPark-$VERSION-$NUMBER-android-$abi.apk"
-            printf '%s  %s\n' "$hash" "$file" | sha256sum --check -
-            test "$(cat "$file.sha256")" = "$hash  $file"
-            "$tools/apksigner" verify --verbose --print-certs "$file" > "$RUNNER_TEMP/apk-signature"
-            grep -E '^Verified using v[23] scheme .*: true[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
-            grep -E '^Signer #1 certificate SHA-256 digest:[[:space:]]*013a0a7ad720b9f5e7da317017bec56f170ad97c347859defcbed1c083ddf817[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
-            "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/badging"
-            grep -F "name='com.hentaipark.hentai_park' versionCode='$code' versionName='$VERSION'" "$RUNNER_TEMP/badging"
-            grep -E "^native-code:[[:space:]]+'${abi}'[[:space:]]*$" "$RUNNER_TEMP/badging"
-          done
-      - name: 发布已签收的原文件
-        run: |
-          node tools/platform_build.mjs notes docs/RELEASE_NOTES.md
-          (cd test/apple && sha256sum --check --strict -- *.sha256)
-          (cd test/windows && sha256sum --check --strict -- *.sha256)
-          test "$(find test/apple -maxdepth 1 -name '*.ipa' | wc -l)" -eq 1
-          test "$(find test/apple -maxdepth 1 -name '*-macos-*.zip' | wc -l)" -eq 1
-          for arch in x64 arm64; do
-            compgen -G "test/windows/*-windows-$arch-setup*.exe"
-            compgen -G "test/windows/*-windows-$arch-portable*.zip"
-          done
-          mv test/apple/* test/windows/* test/linux/* test/release/
-      - uses: actions/upload-artifact@v4
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          name: verified-distribution
-          path: |
-            test/release/*
-            test/release-notes.md
+          node-version-file: clients/web/.nvmrc
+
+      - name: Read application version
+        id: app
+        run: node tools/platform_build.mjs metadata
+
+      - name: Read web version
+        id: web
+        run: |
+          set -euo pipefail
+          version=$(node --input-type=module -e "import {applicationVersion} from './clients/web/scripts/shared-assets.mjs'; console.log(await applicationVersion())")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Validate versions
+        run: |
+          set -euo pipefail
+          test "${{ steps.app.outputs.version }}" = "${{ steps.web.outputs.version }}"
+
+      - name: Derive image tags
+        id: tags
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/hentai-park
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(steps.web.outputs.version, '-') }}
+          labels: |
+            org.opencontainers.image.title=HentaiPark Web
+            org.opencontainers.image.licenses=AGPL-3.0-only
+
+  docker:
+    name: Build image (${{ matrix.arch }})
+    needs: [checks, meta]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_ACCESSTOKEN }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: clients/web/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ secrets.DOCKERHUB_USERNAME }}/hentai-park,push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ needs.meta.outputs.labels }}
+          cache-from: type=gha,scope=web-native-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=web-native-${{ matrix.arch }}
+
+      - name: Record digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          mkdir -p test/web-digests
+          printf '%s\n' "$DIGEST" > "test/web-digests/$ARCH"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-digest-${{ matrix.arch }}
+          path: test/web-digests/${{ matrix.arch }}
           if-no-files-found: error
-          retention-days: 1
-  web-publish:
-    needs: verify
-    uses: ./.github/workflows/web-docker.yml
-    with:
-      publish: true
-      prerelease: ${{ inputs.prerelease }}
-      source_tag: ${{ needs.verify.outputs.tag }}
-    secrets: inherit
+          retention-days: 2
+
   publish:
-    needs: [verify, web-publish]
+    name: Publish multi-arch manifest
+    needs: [meta, docker]
     runs-on: ubuntu-24.04
-    environment: release
+    timeout-minutes: 10
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: web-digest-*
+          merge-multiple: true
+          path: test/web-digests
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_ACCESSTOKEN }}
+
+      - name: Merge digests into tags
+        env:
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/hentai-park
+          TAGS: ${{ needs.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          sources=()
+          for arch in amd64 arm64; do
+            digest=$(cat "test/web-digests/$arch")
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            sources+=("$IMAGE@$digest")
+          done
+          targets=()
+          while IFS= read -r tag; do
+            if [ -n "$tag" ]; then targets+=(--tag "$tag"); fi
+          done <<< "$TAGS"
+          test "${#targets[@]}" -gt 0
+          docker buildx imagetools create "${targets[@]}" "${sources[@]}"
+
+  android:
+    name: Build Android APK (arm64-v8a)
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: clients/web/.nvmrc
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Install Android toolchain and dependencies
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          "$sdk" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          npm install --global pnpm@10.33.2
+          pnpm --dir clients/web install --frozen-lockfile
+
+      - name: Configure signing
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p test/signing
+          if [ -n "$KEYSTORE" ]; then
+            test -n "$STORE_PASSWORD"
+            test -n "$KEY_ALIAS"
+            test -n "$KEY_PASSWORD"
+            printf '%s' "$KEYSTORE" | base64 --decode > test/signing/release.jks
+            echo 'APK 签名：正式 keystore。' >> "$GITHUB_STEP_SUMMARY"
+          else
+            keytool -genkeypair -keystore test/signing/release.jks -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname 'CN=Android Debug,O=Android,C=US'
+            echo 'APK 签名：未配置 ANDROID_KEYSTORE_BASE64，使用当次调试密钥。APK 可安装，但不能覆盖已安装的正式签名版本。' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          import { resolve } from 'node:path';
+          const escape = (s) => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '\\r');
+          const official = Boolean(process.env.KEYSTORE);
+          writeFileSync('android/key.properties', [
+            ['storeFile', resolve('test/signing/release.jks')],
+            ['storePassword', official ? process.env.STORE_PASSWORD : 'android'],
+            ['keyAlias', official ? process.env.KEY_ALIAS : 'androiddebugkey'],
+            ['keyPassword', official ? process.env.KEY_PASSWORD : 'android'],
+          ].map(([key, value]) => `${key}=${escape(value)}`).join('\n') + '\n');
+          NODE
+
+      - name: Build release APK
+        run: gradle -p clients/android :app:assembleRelease -PparkAbis=arm64-v8a --max-workers=2 --no-daemon
+
+      - name: Collect APK
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(clients/android/app/build/outputs/apk/release/*.apk)
+          test "${#apks[@]}" -eq 1
+          mkdir -p test/distribution
+          cp "${apks[0]}" "test/distribution/HentaiPark-${VERSION}-${BUILD_NUMBER}-android-arm64-v8a.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: test/distribution/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f android/key.properties && rm -rf test/signing
+
+  release:
+    name: Create GitHub Release
+    needs: [publish, android]
+    if: ${{ github.ref_type == 'tag' }}
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ needs.verify.outputs.tag }}
-      PRERELEASE: ${{ inputs.prerelease }}
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
-        with: {name: verified-distribution, path: test}
-      - name: 发布已签收的原文件
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: test/release
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" test/release/* --repo "$GITHUB_REPOSITORY"
-          else
-            flags=()
-            if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease --latest=false); fi
-            gh release create "$RELEASE_TAG" test/release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "HentaiPark $RELEASE_TAG" --notes-file test/release-notes.md "${flags[@]}"
+          set -euo pipefail
+          shopt -s nullglob
+          files=(test/release/*.apk)
+          test "${#files[@]}" -eq 1
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            echo "Release $TAG 已存在，更新 APK 附件"
+            exit 0
           fi
+          gh release create "$TAG" "${files[@]}" --title "$TAG" --generate-notes
+
+  notify:
+    name: Notify workflow result
+    needs: [checks, meta, docker, publish, android, release]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Build result summary
+        id: summary
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          results = [info.get("result", "unknown") for info in needs.values()]
+          if "failure" in results:
+              overall = "failure"
+          elif "cancelled" in results:
+              overall = "cancelled"
+          else:
+              overall = "success"
+
+          lines = [
+              f"[{os.environ['REPO']}] {os.environ['REF']} - {overall}",
+              "",
+              f"Repository: {os.environ['REPO']}",
+              f"Ref: {os.environ['REF']}",
+              f"Commit: {os.environ['SHA']}",
+              "",
+              "Jobs:",
+          ]
+          lines += [f"- {job}: {info.get('result', 'unknown')}" for job, info in needs.items()]
+
+          print("text<<SUMMARY_EOF")
+          print("\n".join(lines))
+          print("SUMMARY_EOF")
+          PY
+
+      - name: Notify by email
+        uses: dawidd6/action-send-mail@v6
+        with:
+          server_address: ${{ vars.SMTP_HOST }}
+          server_port: ${{ vars.SMTP_PORT }}
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          from: ${{ secrets.SMTP_FROM }}
+          to: ${{ secrets.NOTIFY_EMAIL_TO }}
+          subject: "[${{ github.repository }}] release ${{ github.ref_name }}"
+          body: ${{ steps.summary.outputs.text }}

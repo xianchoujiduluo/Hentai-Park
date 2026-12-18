@@ -47,9 +47,11 @@ docker compose -f clients/web/compose.yaml -f clients/web/compose.build.yaml up 
 
 ## 发布流水线
 
-从默认分支手动运行 `web-release.yml`。镜像版本取自 `clients/web/package.json`，与原生客户端独立。工作流先执行 Web 检查并构建 linux/amd64 镜像；启用发布后构建 linux/amd64 与 linux/arm64，并推送到 Docker Hub。可用架构以对应标签的镜像清单为准。
+推送 `v*` 标签或手动运行 `release.yml`。一次运行同时构建并推送 Web 容器镜像与 Android arm64-v8a APK：镜像先构建 linux/amd64 与 linux/arm64 并分别按 digest 推送，再合并为多架构镜像清单；APK 输出单个 `HentaiPark-<版本>-<构建号>-android-arm64-v8a.apk`。镜像版本取自 `clients/web/package.json`，APK 版本取自 `pubspec.yaml`，两者必须一致；标签推送时标签必须等于 `v` 加该版本。
 
-构建任务仅需仓库读取权限。发布任务在 `release` 环境中读取 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`，目标镜像由仓库变量 `DOCKERHUB_IMAGE` 指定。稳定版发布版本号和 `latest` 标签，每个构建附源码提交标签；固定部署产物使用镜像 digest。
+构建任务仅需仓库读取权限。镜像命名空间与登录用户名取密钥 `DOCKERHUB_USERNAME`，镜像固定为 `<DOCKERHUB_USERNAME>/hentai-park`，推送凭据取密钥 `DOCKERHUB_ACCESSTOKEN`。标签推送发布版本号、主次版本、源码提交标签和 `latest`（预发布版本不更新 `latest`），并把 APK 作为唯一附件创建 GitHub Release（已存在则更新附件）；手动运行只发布源码提交标签。工作流结束统一发送一封结果邮件，使用 `SMTP_HOST`、`SMTP_PORT` 变量与 `SMTP_USERNAME`、`SMTP_PASSWORD`、`SMTP_FROM`、`NOTIFY_EMAIL_TO` 密钥。
+
+APK 使用密钥 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 正式签名；未配置时使用当次生成的调试密钥签名，APK 可安装，但不能覆盖已安装的正式签名版本。固定部署产物使用镜像 digest。
 
 ## 工程文档
 
