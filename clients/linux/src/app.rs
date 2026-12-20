@@ -393,6 +393,29 @@ fn enter(application: &gtk::Application, window: &gtk::ApplicationWindow, state:
     window.close();
 }
 
+pub(crate) fn category_name(id: &str) -> &str {
+    match id {
+        "feed" => "吃瓜",
+        "gallery" => "三次元美图",
+        "illustration" => "二次元美图",
+        "doujin" => "本子",
+        "anime" => "里番",
+        "jav" => "JAV",
+        "adult" => "成人视频",
+        "shortvideo" => "短视频",
+        "aiDrama" => "AI短剧",
+        "recording" => "录播",
+        "live" => "直播",
+        "asmr" => "音声",
+        "novel" => "小说",
+        "tavern" => "酒馆",
+        "onlineGame" => "在线游戏",
+        "game" => "游戏资源",
+        "other" => "创作社区",
+        _ => id,
+    }
+}
+
 mod onboarding;
 
 pub fn run() -> glib::ExitCode {

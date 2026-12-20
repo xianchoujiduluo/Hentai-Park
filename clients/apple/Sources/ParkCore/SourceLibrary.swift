@@ -94,6 +94,8 @@ public struct InstalledSite: Identifiable, Sendable {
   public let entryFeed: Feed?
   public let search: Bool?
   public let searchSuggestions: Bool
+  let searchEnabled: Bool
+  let workIDPattern: String?
   public let detail: Bool
   public let comments: Bool
   public let related: Bool
@@ -138,6 +140,8 @@ public struct InstalledSite: Identifiable, Sendable {
     brandColor = site["color"] as? String
     reverseCategory = site["reverseCategory"] as? String
     search = site["search"] as? Bool
+    searchEnabled = site["enabled"] as? Bool != false
+    workIDPattern = site["idPattern"] as? String
     searchSuggestions = site["searchSuggestions"] as? Bool == true
     detail = site["detail"] as? Bool == true
     comments = site["comments"] as? Bool == true
@@ -735,6 +739,7 @@ extension ProgressSession {
     public var id: String { url }
     public let name, url, repositoryUrl: String
     public let key, version, sha256, linkVersion: String?
+    public let category, type, description: String?
   }
 
   private var pluginClientVersion: String {
@@ -791,6 +796,7 @@ extension ProgressSession {
 
   public struct SiteReview: Identifiable, @unchecked Sendable {
     public let id, name, version, host: String
+    public let category, type, summary: String?
     public let domains: [String]
     fileprivate let offer: PluginOffer
     fileprivate let root: URL
@@ -802,12 +808,19 @@ extension ProgressSession {
       let service = try library.service(directory: root, request: request)
       let offer = try service.previewRepositoryPlugin(url: site.url, expectedSha256: site.sha256,
         repositoryUrl: site.repositoryUrl, expectedKey: site.key, app: app, request: request)
-      struct Manifest: Decodable { let key, name, version: String; let domains: [String]? }
+      struct Manifest: Decodable {
+        let key, name, version: String
+        let category, type, description: String?
+        let domains: [String]?
+      }
       struct Detail: Decodable { let manifest: Manifest }
       let manifest = try JSONDecoder().decode(Detail.self, from: Data(offer.description().utf8)).manifest
       guard site.version == nil || site.version == manifest.version else { throw SiteReadError.malformed }
       return SiteReview(id: manifest.key, name: manifest.name, version: manifest.version,
-                        host: URL(string: site.url)?.host ?? "", domains: manifest.domains ?? [], offer: offer, root: root)
+                        host: URL(string: site.url)?.host ?? "",
+                        category: manifest.category ?? site.category, type: manifest.type ?? site.type,
+                        summary: manifest.description ?? site.description,
+                        domains: manifest.domains ?? [], offer: offer, root: root)
     }
   }
 
@@ -988,7 +1001,7 @@ extension ProgressSession {
     feedKey: String? = nil, values: [String: PluginOptionValue]? = nil, filterSearch: Bool = false, link: URL? = nil, referenceDomain: String? = nil,
     common: [String: [String: PluginOptionValue]] = [:], confirmation: ManualRead? = nil, revealBlocked: Bool = false
   ) async throws -> SiteWorkPage {
-    try await readSitePage(library,site:site,keyword:keyword,page:page,cursor:cursor,feedKey:feedKey,values:values,filterSearch:filterSearch,link:link,referenceDomain:referenceDomain,common:common,confirmation:confirmation,revealBlocked:revealBlocked && site.category == "shortvideo")
+    try await readSitePage(library,site:site,keyword:keyword,page:page,cursor:cursor,feedKey:feedKey,values:values,filterSearch:filterSearch,link:link,referenceDomain:referenceDomain,common:common,confirmation:confirmation,revealBlocked:revealBlocked && referenceDomain == nil)
   }
 
   func readSitePage(

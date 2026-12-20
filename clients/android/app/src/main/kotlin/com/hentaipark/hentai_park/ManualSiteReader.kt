@@ -112,6 +112,24 @@ internal fun isCloudflareChallengeResource(raw: String): Boolean = runCatching {
         uri.port in listOf(-1, 443)
 }.getOrDefault(false)
 
+private val loginCaptchaDomains = listOf(
+    "challenges.cloudflare.com",
+    "google.com",
+    "recaptcha.net",
+    "hcaptcha.com",
+    "newassets.hcaptcha.com",
+    "gstatic.com",
+)
+
+internal fun isLoginCaptchaResource(raw: String): Boolean = runCatching {
+    val uri = URI(raw)
+    val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: return@runCatching false
+    uri.scheme.equals("https", true) &&
+        uri.rawUserInfo == null &&
+        uri.port in listOf(-1, 443) &&
+        loginCaptchaDomains.any { host == it || host.endsWith(".$it") }
+}.getOrDefault(false)
+
 @Composable
 internal fun rememberSiteReader(prefs: ReaderPreferences): ManualSiteReader {
     val reader = remember { ManualSiteReader() }

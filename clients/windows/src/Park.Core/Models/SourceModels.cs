@@ -215,7 +215,8 @@ public sealed record SourceManifest(
             var dt = decObj["type"]?.GetValue<string>() ?? string.Empty;
             var dk = decObj["key"]?.GetValue<string>() ?? string.Empty;
             var div = decObj["iv"]?.GetValue<string>() ?? string.Empty;
-            if (!string.IsNullOrEmpty(dt) && !string.IsNullOrEmpty(dk))
+            if (string.Equals(dt, "base-envelope", StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrEmpty(dt) && !string.IsNullOrEmpty(dk)))
                 decrypt = new ImageDecryptSpec(dt, dk, div);
         }
 

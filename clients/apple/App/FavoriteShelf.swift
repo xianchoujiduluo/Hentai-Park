@@ -153,11 +153,24 @@ private extension View {
                 Button(tr("返回")) { self.choice = nil; failed = false }
             } else if let site {
                 Text(site.name ?? site.key)
-                TextField(tr("搜索"), text: $term)
-                Button(tr("搜索")) { request += 1 }.disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                HStack {
+                    ParkSearchCapsule(text: $term, placeholder: tr("搜索")) {
+                        if !term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { request += 1 }
+                    }.submitLabel(.search)
+                    Button { request += 1 } label: {
+                        Label(tr("搜索"), systemImage: "arrow.up").labelStyle(.iconOnly)
+                    }.buttonStyle(ParkCircleGlassButtonStyle())
+                        .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
                 if let results {
                     if results.isEmpty { Text(tr("没有找到")) }
-                    List(results) { row in Button(row.title) { choice = row; failed = false } }
+                    List(results) { row in
+                        Button { choice = row; failed = false } label: {
+                            ParkResultPreview(session: session, site: site, item: row, tr: tr) {
+                                Text(row.title)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }.parkPageSurface()
                 }
                 Button(tr("返回")) { self.site = nil; results = nil; failed = false }
             } else if let sites {

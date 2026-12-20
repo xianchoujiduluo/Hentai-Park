@@ -61,7 +61,10 @@ internal fun sourceMessage(e: Exception) = when (e) {
     is SourceFailure.FirewallBlocked -> "站点拒绝了当前网络的访问，请更换网络或代理后重试"
     is SourceFailure.AccessDenied -> "访问受限，请在原站检查权限"
     is SourceFailure.NotFound -> "内容不存在或已被删除"
-    is SourceFailure.Unsupported -> "不支持此操作"
+    is SourceFailure.Unsupported ->
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE))
+            "当前系统 WebView 不支持多配置文件隔离，无法打开浏览器模式站点，请更新系统 WebView 或切换其他站点"
+        else "不支持此操作"
     is SourceFailure.Timeout, is SourceFailure.ReceiveTimeout -> "请求超时"
     is SourceFailure.Network, is SourceFailure.Connection -> "网络连接失败"
     is SourceFailure.Dns -> "无法解析站点域名"

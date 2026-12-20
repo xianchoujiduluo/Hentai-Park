@@ -52,7 +52,13 @@ internal suspend fun WebView.loginStorage(address: String, keys: List<String>): 
     val result = suspendCancellableCoroutine<String?> { cont ->
         evaluateJavascript(script) { if (cont.isActive) cont.resume(it) }
     }
-    if (url != address || result == null || result == "null") return emptyMap()
+    val currentOrigin = runCatching {
+        val parsed = URI(url ?: return@runCatching null)
+        if (parsed.scheme.equals("https", true) && parsed.port in listOf(-1, 443)) {
+            "https://" + (parsed.host?.lowercase() ?: return@runCatching null)
+        } else null
+    }.getOrNull()
+    if (currentOrigin != origin || result == null || result == "null") return emptyMap()
     val rows = JSONArray(result)
     return buildMap {
         keys.forEachIndexed { index, key ->
@@ -142,7 +148,8 @@ internal fun SiteDocumentPage(source:String,site:JSONObject,address:String,login
             setSupportMultipleWindows(login)
             javaScriptCanOpenWindowsAutomatically=false
         }
-        WebViewCompat.getProfile(view).cookieManager.setAcceptThirdPartyCookies(view,false)
+        // 登录会话运行在独立站点 WebView Profile 中，仅登录流程允许第三方验证/SSO Cookie。
+        WebViewCompat.getProfile(view).cookieManager.setAcceptThirdPartyCookies(view, login)
         view.setDownloadListener{_,_,_,_,_->}
         view.webViewClient=object:WebViewClient(){
             private val challenges = LoginChallenges()
@@ -151,15 +158,18 @@ internal fun SiteDocumentPage(source:String,site:JSONObject,address:String,login
                 val raw=req.url.toString()
                 if (req.isForMainFrame && req.isRedirect && hasRequestHeaders &&
                     !req.url.host.equals(Uri.parse(address).host, true)) return true
-                if(permitted(raw) || (!req.isForMainFrame && isCloudflareChallengeResource(raw)))return false
+                val challengeSubresource = !req.isForMainFrame &&
+                    (if (login) isLoginCaptchaResource(raw) else isCloudflareChallengeResource(raw))
+                if(permitted(raw) || challengeSubresource)return false
                 if(!login && req.isForMainFrame && req.hasGesture() && webAddress(raw)!=null) external=raw
                 return true
             }
             override fun shouldInterceptRequest(v:WebView,req:WebResourceRequest):WebResourceResponse? {
                 val raw = req.url.toString()
                 if (req.isForMainFrame) challenges.requested(raw)
-                val allowResource = runCatching { permitted(raw) }.getOrDefault(false) ||
-                    (!req.isForMainFrame && isCloudflareChallengeResource(raw))
+                val challengeSubresource = !req.isForMainFrame &&
+                    (if (login) isLoginCaptchaResource(raw) else isCloudflareChallengeResource(raw))
+                val allowResource = runCatching { permitted(raw) }.getOrDefault(false) || challengeSubresource
                 if(allowResource) return null
                 return WebResourceResponse("text/plain","utf-8",403,"Blocked",emptyMap(),ByteArrayInputStream(byteArrayOf()))
             }

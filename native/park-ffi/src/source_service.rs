@@ -989,7 +989,7 @@ impl PlaybackSession {
     }
 }
 
-pub use discovery::{search_work_refs, WorkReference};
+pub use discovery::{matching_work_ids, search_work_refs, WorkReference};
 
 #[cfg(test)]
 mod tests {

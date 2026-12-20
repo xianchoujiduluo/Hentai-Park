@@ -276,7 +276,7 @@ import UniformTypeIdentifiers
   }
 }
 
-@MainActor struct DownloadControls: View {
+@MainActor struct DownloadControls<ModeButton: View>: View {
   @ObservedObject var selection: DownloadSelection
   @EnvironmentObject private var queue: DownloadQueue
   let works: [LibraryWork]
@@ -296,64 +296,112 @@ import UniformTypeIdentifiers
   let showExports: () -> Void
   let manageCategories: () -> Void
 
+  let recordings: () -> Void
+  @ViewBuilder let modeButton: () -> ModeButton
+  private let kinds = [("comic", "漫画"), ("video", "视频"), ("voice", "音声"), ("novel", "小说"),
+                       ("tavern", "酒馆"), ("game", "游戏"), ("article", "吃瓜"), ("mixed", "混合"), ("unknown", "未知")]
+  private let statuses = ["等待下载", "下载中", "已暂停", "下载完成", "下载失败"]
+
+  private var filters: some View {
+    ParkFlowLayout {
+      Menu {
+        Picker(tr("媒体类型"), selection: $selection.kind) {
+          Text(tr("全部")).tag(nil as String?)
+          ForEach(kinds, id: \.0) { kind, label in Text(tr(label)).tag(Optional(kind)) }
+        }.pickerStyle(.inline)
+      } label: {
+        Label(tr(kinds.first { $0.0 == selection.kind }?.1 ?? "全部类型"), systemImage: "square.stack")
+      }.buttonStyle(ParkGlassPillButtonStyle())
+        .accessibilityLabel(Text(tr("媒体类型")))
+        .accessibilityValue(Text(tr(kinds.first { $0.0 == selection.kind }?.1 ?? "全部")))
+      Menu {
+        Picker(tr("下载状态"), selection: $selection.status) {
+          Text(tr("全部")).tag(nil as Int32?)
+          ForEach(Array(statuses.enumerated()), id: \.offset) { pair in
+            Text(tr(pair.element)).tag(Optional(Int32(pair.offset)))
+          }
+        }.pickerStyle(.inline)
+      } label: {
+        let label = selection.status.flatMap { statuses.indices.contains(Int($0)) ? statuses[Int($0)] : nil }
+        Label(tr(label ?? "下载状态"), systemImage: "line.3.horizontal.decrease")
+      }.buttonStyle(ParkGlassPillButtonStyle())
+      Button { selection.selecting = true } label: {
+        Label(tr("批量选择"), systemImage: "checkmark.circle")
+      }.buttonStyle(ParkGlassPillButtonStyle()).disabled(works.isEmpty)
+    }
+  }
+
+  private var actions: some View {
+    Menu {
+      queueButton(resume: false, selected: false)
+      queueButton(resume: true, selected: false)
+      Divider()
+      Button { showImport = true } label: { Label(tr("导入本地漫画"), systemImage: "square.and.arrow.down") }
+      Button(action: showExports) { Label(tr("导出任务"), systemImage: "square.and.arrow.up") }
+      Button(action: recordings) { Label(tr("录制分卷"), systemImage: "record.circle") }
+      Button(action: manageCategories) { Label(tr("管理分类"), systemImage: "folder") }
+      Button { showLimits = true } label: { Label(tr("下载并发设置"), systemImage: "slider.horizontal.3") }
+    } label: {
+      Label(tr("更多"), systemImage: "ellipsis").labelStyle(.iconOnly)
+    }.buttonStyle(ParkCircleGlassButtonStyle())
+  }
+
   var body: some View {
-    Section {
-      Picker(tr("媒体类型"), selection: $selection.kind) {
-        Text(tr("全部")).tag(nil as String?)
-        ForEach([("comic", "漫画"), ("video", "视频"), ("voice", "音声"), ("novel", "小说"), ("tavern", "酒馆"),
-                 ("game", "游戏"), ("article", "吃瓜"), ("mixed", "混合"), ("unknown", "未知")], id: \.0) { kind, label in
-          Text(tr(label)).tag(Optional(kind))
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 8) {
+        Text(tr("下载")).font(.title2.bold())
+        Spacer()
+        if busy { ProgressView() }
+        if selection.selecting {
+          Button(tr("取消")) { selection.finish(); failed = false }.buttonStyle(ParkGlassPillButtonStyle())
+        } else {
+          modeButton()
+          actions
         }
-      }.pickerStyle(.menu).onChange(of: selection.kind) { _ in selection.finish() }
-      Picker(tr("下载状态"), selection: $selection.status) {
-        Text(tr("全部")).tag(nil as Int32?)
-        ForEach(Array(["等待下载", "下载中", "已暂停", "下载完成", "下载失败"].enumerated()), id: \.offset) { pair in
-          Text(tr(pair.element)).tag(Optional(Int32(pair.offset)))
-        }
-      }.pickerStyle(.menu).onChange(of: selection.status) { _ in selection.finish() }
-      if selection.selecting {
-        queueButton(resume: false, selected: true)
-        queueButton(resume: true, selected: true)
-        Button(tr("删除下载")) {
-          targets = works.filter { selection.selected.contains($0.libraryID) }
-          confirming = !targets.isEmpty
-        }.disabled(selection.selected.isEmpty)
-        Button(tr("取消")) { selection.finish(); failed = false }
-      } else {
-        Button(tr("批量选择")) { selection.selecting = true }.disabled(works.isEmpty)
-        queueButton(resume: false, selected: false)
-        queueButton(resume: true, selected: false)
-        Button(tr("下载并发设置")) { showLimits = true }
-          .sheet(isPresented: $showLimits) {
-            DownloadLimitSettings(session: session, tr: tr, changed: queue.refresh, wifiChanged: queue.changeWiFiRule)
+      }.padding(.horizontal, 16)
+      Group {
+        if selection.selecting {
+          ParkFlowLayout {
+            queueButton(resume: false, selected: true).buttonStyle(ParkGlassPillButtonStyle())
+            queueButton(resume: true, selected: true).buttonStyle(ParkGlassPillButtonStyle())
+            Button(tr("删除下载"), role: .destructive) {
+              targets = works.filter { selection.selected.contains($0.libraryID) }
+              confirming = !targets.isEmpty
+            }.disabled(selection.selected.isEmpty)
           }
-        Button(tr("导出文件"), action: showExports)
-        Button(tr("导入本地漫画")) { showImport = true }
-          .fileImporter(isPresented: $showImport, allowedContentTypes: [.zip, UTType(filenameExtension: "cbz") ?? .archive]) { result in
-            switch result {
-            case .failure(let error):
-              if (error as NSError).domain != NSCocoaErrorDomain || (error as NSError).code != NSUserCancelledError {
-                importMessage = "无法读取文件，请重试"
-              }
-            case .success(let url):
-              busy = true
-              importMessage = nil
-              Task {
-                defer { busy = false }
-                do {
-                  try await queue.importComic(url, chapterTitle: tr("全本"), fallback: session)
-                  importMessage = "已导入"
-                } catch { importMessage = "导入失败，请检查文件格式" }
-              }
-            }
-          }
-        if let importMessage { Text(tr(importMessage)) }
-        Button(tr("管理分类"), action: manageCategories)
-      }
-      if failed { Text(tr("操作失败，请重试")) }
+        } else { filters }
+      }.padding(.horizontal, 16).padding(.vertical, 3)
+      if let importMessage { Text(tr(importMessage)).padding(.horizontal) }
+      if failed { Text(tr("操作失败，请重试")).padding(.horizontal) }
       if catalogFailed {
-        Text(tr("站点加载失败，请重试"))
-        Button(tr("重试")) { catalogRetry += 1 }
+        HStack {
+          Text(tr("站点加载失败，请重试"))
+          Button(tr("重试")) { catalogRetry += 1 }
+        }.padding(.horizontal)
+      }
+    }
+    .padding(.top, 10)
+    .onChange(of: selection.kind) { _ in selection.finish() }
+    .onChange(of: selection.status) { _ in selection.finish() }
+    .sheet(isPresented: $showLimits) {
+      DownloadLimitSettings(session: session, tr: tr, changed: queue.refresh, wifiChanged: queue.changeWiFiRule)
+    }
+    .fileImporter(isPresented: $showImport, allowedContentTypes: [.zip, UTType(filenameExtension: "cbz") ?? .archive]) { result in
+      switch result {
+      case .failure(let error):
+        if (error as NSError).domain != NSCocoaErrorDomain || (error as NSError).code != NSUserCancelledError {
+          importMessage = "无法读取文件，请重试"
+        }
+      case .success(let url):
+        busy = true
+        importMessage = nil
+        Task {
+          defer { busy = false }
+          do {
+            try await queue.importComic(url, chapterTitle: tr("全本"), fallback: session)
+            importMessage = "已导入"
+          } catch { importMessage = "导入失败，请检查文件格式" }
+        }
       }
     }
     .task(id: CatalogRequest(sources: selection.kind == nil ? [] : untypedSources, retry: catalogRetry)) {

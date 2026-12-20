@@ -2,64 +2,42 @@
 
 ### 新功能
 
-- 反向搜图支持在隔离浏览器中完成上传和验证，并可继续加载更多候选结果。
-- Web、Windows、Linux 和 Apple 客户端完善站点浏览、动态筛选与反向搜图流程。
+- Android 可在谷歌翻译和自定义翻译 API 之间切换，并设置接口地址、模型和密钥。
+- Android 详情页可选择自动排列预览图，或固定每行显示 2 至 6 张。
+- Android 点播播放器支持快进或快退 5 秒、还原画面缩放与旋转，以及查看视频编码和缓冲信息。
 
 ### 改进
 
-- 支持按应用版本范围安装和运行站点插件，超出范围的插件会暂停运行并保留用户数据。
-- 应用更新检查可查看另一个候选版本，并在正式版低于当前版本时提示版本回退。
-- 改进站点验证、资源访问、翻译响应和 Web 文本处理，减少验证卡住及内容读取失败。
-- 动态筛选支持多选、选项搜索，并保留旧版本保存的筛选值。
+- 添加站点时可查看分类、类型和简介。Android 可在当前页面勾选多个站点，再逐个确认安装。
+- Apple 客户端恢复图文书架和站点网格，聚合搜索优先展示有作品预览的结果。
+- Android 切换剧集时保留播放倍速，播放失败后仍可切换线路。
+- 改进分段视频的播放和离线定位。无法合并为单个视频时，下载会保留可播放的本地清单和分片。
+- 改进部分站点的图片加载，翻译为简体中文时会转换译文中残留的繁体字。
 
 ### 修复
 
-- 修复反向搜图上传后结果地址校验不严格、重复加载和分页续载异常。
-- 修复 E-Hentai 切换站点设置后列表项目可能打开错误画廊的问题。
-- 修复 PixiBB 标签请求重复和标签较多时加载缓慢的问题。
-- 修复百度验证码结果未被明确提示，以及 Google Lens 结果模式失效的问题。
-
-### 插件更新
-
-- 谷歌智能镜头 0.0.13 修复当前结果页参数。
-- 百度 0.0.9 增加验证码提示。
-- E-Hentai 0.0.26 保留原站画廊地址。
-- PixiBB 0.0.10 改进标签解析和并发加载。
-
-### 注意事项
-
-- 站点验证、反向搜图和部分翻译功能仍取决于第三方站点的可用性。
-- 超出当前应用版本范围的已安装插件会暂停运行，不会删除设置、Cookie 或其他站点数据。
+- 修复 Android 部分站点登录时验证码无法加载的问题，系统 WebView 不支持站点隔离时会提示更新。
+- 修复空编号规则干扰作品识别的问题，搜索时会按所选站点识别作品编号。
+- 修复使用代理时本地 DNS 结果可能导致连接失败或域名分流规则失效的问题。
 
 ## English
 
 ### New
 
-- Reverse image search can complete uploads and verification in an isolated browser, then load more candidates.
-- Web, Windows, Linux and Apple clients improve site browsing, dynamic filters and reverse image search.
+- On Android, switch between Google Translate and a custom translation API with your own endpoint, model and API key.
+- Android detail pages can arrange previews automatically or show 2 to 6 images per row.
+- The Android video player now lets you skip 5 seconds in either direction, reset zoom and rotation, and view codec and buffering details.
 
 ### Improvements
 
-- Plugins can declare an application version range. Out-of-range plugins are paused while their user data is kept.
-- App update checks can show an alternate candidate and warn when the stable release would be a downgrade.
-- Site verification, resource loading, translation responses and Web text handling are more reliable.
-- Dynamic filters support multiple selections and option search while preserving values saved by older versions.
+- Review each site's category, media type and description before adding it. On Android, select multiple sites on the current page and confirm each installation separately.
+- Apple devices regain illustrated bookshelves and site grids. Cross-site search now shows results with previews first.
+- Android keeps your playback speed between episodes and lets you switch streams after a playback error.
+- Segmented videos play and seek more reliably offline. If segments cannot be combined into one video, downloads retain a playable local playlist and its segments.
+- Images load more reliably on some sites. Simplified Chinese translations now convert remaining Traditional Chinese characters.
 
 ### Fixes
 
-- Fixed loose result URL checks, duplicate loads and continuation errors after reverse image uploads.
-- Fixed E-Hentai list items opening the wrong gallery after changing the site setting.
-- Fixed duplicate PixiBB tag requests and slow loading with many tags.
-- Fixed unclear Baidu verification results and Google Lens result mode handling.
-
-### Plugin updates
-
-- Google Lens 0.0.13 fixes current result page parameters.
-- Baidu 0.0.9 adds a verification message.
-- E-Hentai 0.0.26 keeps the gallery origin in list items.
-- PixiBB 0.0.10 improves tag parsing and concurrent loading.
-
-### Notes
-
-- Site verification, reverse image search and some translation features still depend on third-party service availability.
-- Installed plugins outside the current application version range are paused. Their settings, cookies and other site data are kept.
+- Fixed missing login challenges on some Android sites. Android now prompts you to update WebView if it lacks site isolation support.
+- Empty matching rules no longer interfere with work ID recognition. Search uses the rules of the selected sites.
+- Fixed proxy connection failures and domain routing issues caused by local DNS responses.

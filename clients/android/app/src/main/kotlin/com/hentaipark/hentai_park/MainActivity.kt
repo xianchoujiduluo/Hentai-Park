@@ -152,6 +152,13 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
     var gridColumns by mutableIntStateOf(data.optInt("gridColumns", 0))
         private set
     suspend fun columns(count: Int) { save("gridColumns", count); gridColumns = count }
+    var previewColumns by mutableIntStateOf(data.optInt("previewColumns", 0).let { if (it in 2..6) it else 0 })
+        private set
+    suspend fun changePreviewColumns(count: Int) {
+        val next = if (count in 2..6) count else 0
+        save("previewColumns", next)
+        previewColumns = next
+    }
     var refreshRate by mutableIntStateOf(data.optInt("refreshRate", 0))
         private set
     suspend fun changeRefreshRate(hz: Int) { save("refreshRate", hz); refreshRate = hz }
@@ -395,7 +402,13 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         save("pdfPagesPerFile", pages)
         pdfPages=pages
     }
-    val translateEngine = data.optString("translateEngine").ifBlank { "google" }
+    var translateEngine by mutableStateOf(data.optString("translateEngine").takeIf { it in setOf("google", "custom") } ?: "google")
+        private set
+    suspend fun changeTranslateEngine(engine: String) {
+        val next = if (engine == "custom") "custom" else "google"
+        save("translateEngine", next)
+        translateEngine = next
+    }
     var autoTranslate by mutableStateOf(data.optBoolean("autoTranslateContent"))
         private set
     var dictionaryReminders by mutableStateOf(data.optBoolean("tagDownloadReminders",true))

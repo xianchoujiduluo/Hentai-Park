@@ -234,8 +234,8 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
         FavoriteMigration(store,prefs,migration) { migration=emptyList();selectionMode=false;selectedWorks=emptySet();retry++ }
         return
     }
-    if (plugins) { PluginManager(prefs,incomingChanges,{manualUpdate++},addAtStart=siteOrder && incomingChanges.isEmpty()) { incomingChanges=emptyList();plugins=false;sourceRevision++ }; return }
-    if (siteOrder) { SiteOrderPage(prefs, { plugins=true }, { found -> incomingChanges=found; plugins=true }) { siteOrder = false; sourceRevision++ }; return }
+    if (plugins) { PluginManager(prefs,incomingChanges,{manualUpdate++}) { incomingChanges=emptyList();plugins=false;sourceRevision++ }; return }
+    if (siteOrder) { SiteOrderPage(prefs, { found -> incomingChanges=found; plugins=true }) { siteOrder = false; sourceRevision++ }; return }
     if (discover) {
         domainStates.SaveableStateProvider("discovery-route") {
         val notificationRead = if (subscriptions) subscriptionEventKey?.let { key ->
