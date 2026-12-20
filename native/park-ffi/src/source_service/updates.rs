@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write};
 
-const LATEST: &str = "https://api.github.com/repos/twobirdsfly/Hentai-Park/releases/latest";
-const RELEASES: &str = "https://api.github.com/repos/twobirdsfly/Hentai-Park/releases?per_page=100";
+const LATEST: &str = "https://api.github.com/repos/xianchoujiduluo/Hentai-Park/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/xianchoujiduluo/Hentai-Park/releases?per_page=100";
 #[derive(Object)]
 pub struct AppRelease {
     release: Release,

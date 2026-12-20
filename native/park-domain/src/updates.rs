@@ -1,7 +1,7 @@
 use semver::Version;
 use serde_json::Value;
 
-const GITHUB: &str = "https://github.com/twobirdsfly/Hentai-Park/releases";
+const GITHUB: &str = "https://github.com/xianchoujiduluo/Hentai-Park/releases";
 #[derive(Debug)]
 pub struct InvalidRelease;
 #[derive(Clone)]
@@ -153,7 +153,7 @@ mod tests {
             "draft": false,
             "prerelease": prerelease,
             "tag_name": tag,
-            "html_url": format!("https://github.com/twobirdsfly/Hentai-Park/releases/tag/{tag}"),
+            "html_url": format!("{GITHUB}/tag/{tag}"),
             "body": "## 中文\n\n### 改进\n\n- test",
             "assets": []
         })
